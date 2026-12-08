@@ -4,10 +4,27 @@ const MODEM_URL = process.env.MODEM_URL || "http://192.168.8.1";
 
 let modemClient = null;
 
+function getFormattedDate() {
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function escapeXML(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 async function getSession() {
   const response = await axios.get(`${MODEM_URL}/api/webserver/SesTokInfo`);
 
   const xml = response.data;
+
   const sessionMatch = xml.match(/<SesInfo>(.*?)<\/SesInfo>/);
   const tokenMatch = xml.match(/<TokInfo>(.*?)<\/TokInfo>/);
 
@@ -29,8 +46,11 @@ async function getModemClient() {
   modemClient = axios.create({
     baseURL: MODEM_URL,
     headers: {
-      Cookie: session.sessionId,
-      __RequestVerificationToken: session.token,
+      Cookie: `${session.sessionId}`,
+      __requestverificationtoken: session.token,
+      "X-Requested-With": "XMLHttpRequest",
+      referer: "http://192.168.8.1/html/smsinbox.html",
+      "User-agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`,
     },
   });
 
@@ -39,25 +59,27 @@ async function getModemClient() {
 
 async function sendSMS(phone, message) {
   const client = await getModemClient();
+  // console.log({ client });
+  console.log(client);
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <request>
   <Index>-1</Index>
   <Phones>
-    <Phone>${phone}</Phone>
+    <Phone>${escapeXML(phone)}</Phone>
   </Phones>
   <Sca></Sca>
-  <Content>${message}</Content>
-  <Length>${message.length}</Length>
+  <Content>${escapeXML(message)}</Content>
+  <Length>-1</Length>
   <Reserved>1</Reserved>
-  <Date></Date>
+  <Date>${getFormattedDate()}</Date>
 </request>`;
 
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
       const response = await client.post("/api/sms/send-sms", xml, {
         headers: {
-          "Content-Type": "application/xml; charset=UTF-8",
+          "Content-Type": "text/xml",
         },
       });
 
