@@ -43,15 +43,48 @@ async function getModemClient() {
 
   const session = await getSession();
 
+  const state = {
+    sessionId: session.sessionId,
+    token: session.token,
+  };
+
   modemClient = axios.create({
     baseURL: MODEM_URL,
-    headers: {
-      Cookie: `${session.sessionId}`,
-      __requestverificationtoken: session.token,
-      "X-Requested-With": "XMLHttpRequest",
-      referer: "http://192.168.8.1/html/smsinbox.html",
-      "User-agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`,
-    },
+    timeout: 15000,
+  });
+
+  modemClient.interceptors.request.use((config) => {
+    config.headers.Cookie = state.sessionId;
+    config.headers.__RequestVerificationToken = state.token;
+    config.headers["X-Requested-With"] = "XMLHttpRequest";
+
+    return config;
+  });
+
+  modemClient.interceptors.response.use((response) => {
+    const headers = response.headers;
+
+    const newToken = headers["__requestverificationtoken"];
+
+    if (newToken) {
+      state.token = newToken.split("#")[0];
+    }
+
+    const cookies = headers["set-cookie"];
+
+    if (cookies) {
+      const cookieList = Array.isArray(cookies) ? cookies : [cookies];
+
+      const sessionCookie = cookieList.find((cookie) =>
+        cookie.startsWith("SessionID="),
+      );
+
+      if (sessionCookie) {
+        state.sessionId = sessionCookie.split(";")[0];
+      }
+    }
+
+    return response;
   });
 
   return modemClient;
@@ -60,7 +93,6 @@ async function getModemClient() {
 async function sendSMS(phone, message) {
   const client = await getModemClient();
   // console.log({ client });
-  console.log(client);
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <request>
